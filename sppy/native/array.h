@@ -146,6 +146,38 @@ template <class T, int O> void bind_matrix(py::module_ &m, const std::string &na
                  }
                  Eigen::Map<const Dense<T>> input(input_data, y.shape(0), columns);
                  Eigen::Map<Dense<T>> result(output_data, x.a.rows(), columns);
+                 if (columns == 1) {
+                     if constexpr (Eigen::NumTraits<T>::IsComplex && O == Eigen::RowMajor) {
+                         if (x.a.isCompressed() && panel_simd_available()) {
+                             bool complete;
+                             {
+                                 py::gil_scoped_release release;
+                                 complete = complex_csr_vector(
+                                     x.a.rows(), x.a.valuePtr(), x.a.innerIndexPtr(),
+                                     x.a.outerIndexPtr(), input_data, output_data);
+                             }
+                             if (complete)
+                                 return output;
+                         }
+                         // Avoid Eigen's RowMajor alpha * sum epilogue, which turns
+                         // (inf, inf) into (nan, nan) under naive complex multiply.
+                         py::gil_scoped_release release;
+                         raw_vector_product(x.a, input_data, output_data);
+                         return output;
+                     }
+                     if constexpr (std::is_floating_point_v<T> && O == Eigen::RowMajor) {
+                         if (narrow_vector_rows(x.a)) {
+                             py::gil_scoped_release release;
+                             raw_vector_product(x.a, input_data, output_data);
+                             return output;
+                         }
+                     }
+                     {
+                         py::gil_scoped_release release;
+                         mapped_vector_product(x.a, input_data, output_data);
+                     }
+                     return output;
+                 }
                  bool finite_complex = true;
                  if constexpr (Eigen::NumTraits<T>::IsComplex)
                      finite_complex = all_finite(x.a) && input.allFinite();
@@ -165,54 +197,23 @@ template <class T, int O> void bind_matrix(py::module_ &m, const std::string &na
                      }
                      return output;
                  }
-                 if (columns == 1) {
-                     if constexpr (Eigen::NumTraits<T>::IsComplex && O == Eigen::RowMajor) {
-                         if (finite_complex && x.a.isCompressed() && panel_simd_available()) {
-                             bool complete;
-                             {
-                                 py::gil_scoped_release release;
-                                 complete = complex_csr_vector(
-                                     x.a.rows(), x.a.valuePtr(), x.a.innerIndexPtr(),
-                                     x.a.outerIndexPtr(), input_data, output_data);
-                             }
-                             if (complete)
-                                 return output;
-                         }
-                     }
-                     if constexpr (O == Eigen::RowMajor) {
-                         if constexpr (Eigen::NumTraits<T>::IsComplex) {
-                             // Avoid Eigen's RowMajor alpha * sum epilogue, which turns
-                             // (inf, inf) into (nan, nan) under naive complex multiply.
-                             if (!finite_complex) {
-                                 py::gil_scoped_release release;
-                                 raw_vector_product(x.a, input_data, output_data);
-                                 return output;
-                             }
-                         } else if constexpr (std::is_floating_point_v<T>) {
-                             if (narrow_vector_rows(x.a)) {
-                                 py::gil_scoped_release release;
-                                 raw_vector_product(x.a, input_data, output_data);
-                                 return output;
-                             }
-                         }
-                     }
-                     {
-                         py::gil_scoped_release release;
-                         mapped_vector_product(x.a, input_data, output_data);
-                     }
-                     return output;
-                 }
                  if constexpr (Eigen::NumTraits<T>::IsComplex) {
                      if (columns > 1 && finite_complex) {
                          // Eigen's column-major dense operand gives its complex
                          // product kernel better SIMD access. Write the result
                          // directly to NumPy while retaining that specialization.
                          auto right = dense_copy<T>(y);
+                         bool finite;
                          {
                              py::gil_scoped_release release;
                              result.noalias() = x.a * right;
+                             finite = result.allFinite();
                          }
-                         return output;
+                         // Finite inputs can overflow to inf, and Eigen's RowMajor
+                         // alpha * sum epilogue turns (inf, inf) into (nan, nan)
+                         // under naive complex multiply. Recompute with the row loop.
+                         if (finite)
+                             return output;
                      }
                  }
                  {

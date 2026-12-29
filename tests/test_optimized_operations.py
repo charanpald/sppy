@@ -219,13 +219,18 @@ def test_product_kernels_handle_rectangles_and_sparse_gaps(
     np.testing.assert_allclose(array @ rhs, dense @ rhs, rtol=3e-5, atol=3e-5)
 
 
-@pytest.mark.parametrize("columns", [1, 8])
-def test_complex_nonfinite_product_uses_ieee_fallback(columns: int, order: str) -> None:
+@pytest.mark.parametrize("columns", [1, 2, 8])
+@pytest.mark.parametrize("value_dtype", [np.complex64, np.complex128])
+def test_complex_nonfinite_product_uses_ieee_fallback(
+    columns: int, value_dtype: DTypeLike, order: str
+) -> None:
     """Verify complex nonfinite product uses ieee fallback."""
     from scipy.sparse import csr_array
 
-    dense = np.array([[complex(np.inf, 0), 2 + 3j], [1 + 2j, 4 - 2j]])
-    rhs = np.full((2, columns), 1 + 2j)
+    dense = np.array(
+        [[complex(np.inf, 0), 2 + 3j], [1 + 2j, 4 - 2j]], dtype=value_dtype
+    )
+    rhs = np.full((2, columns), 1 + 2j, dtype=value_dtype)
     array = sppy.asarray(dense, order=order)
     with np.errstate(invalid="ignore"):
         expected = csr_array(dense) @ rhs

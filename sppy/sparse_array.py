@@ -1302,7 +1302,10 @@ class SparseArray:
         out: NDArray[Any] | None = None,
     ) -> Scalar | NDArray[Any]:
         """Sum a diagonal, with NumPy's trace arguments."""
-        return self.diagonal(offset, axis1, axis2).sum(dtype=dtype, out=out)
+        diagonal = self.diagonal(offset, axis1, axis2)
+        if out is None:
+            return diagonal.sum(dtype=dtype)
+        return diagonal.sum(dtype=dtype, out=out)
 
     def var(
         self,

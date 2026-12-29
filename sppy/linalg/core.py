@@ -13,7 +13,7 @@ from sppy.sparse_array import SparseArray
 
 def norm(
     a: SparseArray, ord: int | float | Literal["fro", "nuc"] | None = None
-) -> float:
+) -> float | numpy.floating[Any]:
     """Vector p-norm or matrix Frobenius/1/infinity norm, without densifying."""
     if a.ndim == 1:
         values = a.values()

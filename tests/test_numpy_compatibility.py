@@ -186,6 +186,9 @@ def test_numpy_trace_and_diagonal(offset: int) -> None:
     # Assert
     np.testing.assert_array_equal(diagonal, expected_diagonal)
     assert trace == expected_trace
+    out = np.empty((), dtype=np.float32)
+    assert np.trace(array, offset=offset, out=out) is out
+    assert out[()] == expected_trace
 
 
 @pytest.mark.parametrize("shape", [(2,), (2, 2)])

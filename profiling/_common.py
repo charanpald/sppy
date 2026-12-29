@@ -191,7 +191,12 @@ def environment() -> dict[str, Any]:
         "eigen_threads": sppy.get_num_threads(),
         "threadpools": [
             {
-                **{key: value for key, value in pool.items() if key != "filepath"},
+                # Some threadpool controllers expose callbacks alongside metadata.
+                **{
+                    key: value
+                    for key, value in pool.items()
+                    if key != "filepath" and not callable(value)
+                },
                 "library": Path(pool["filepath"]).name,
             }
             for pool in threadpool_info()

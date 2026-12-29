@@ -16,7 +16,13 @@ import pytest
 from scipy import sparse
 
 import sppy
-from profiling._common import BACKENDS, OPERATIONS, numerical_threads, parser
+from profiling._common import (
+    BACKENDS,
+    OPERATIONS,
+    environment,
+    numerical_threads,
+    parser,
+)
 from profiling.benchmark import time_batch
 from profiling.workloads import Fixture, SolveResult
 
@@ -241,6 +247,34 @@ def test_invalid_options_are_cli_errors(argument: Any, value: Any) -> None:
     )
     assert result.returncode == 2
     assert "error:" in result.stderr
+
+
+def test_environment_omits_callable_threadpool_metadata(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Keep reported library versions and omit leaked controller callbacks."""
+    import threadpoolctl
+
+    def _fmm_version() -> str:
+        """Fail if reporting tries to invoke a controller callback."""
+        raise AssertionError("controller callback must not be called")
+
+    def threadpool_info() -> list[dict[str, Any]]:
+        """Simulate metadata from a fast Matrix Market controller."""
+        return [
+            {
+                "filepath": str(tmp_path / "_fmm_core.so"),
+                "version": "1.0.0",
+                "num_threads": 1,
+                "_fmm_version": _fmm_version,
+            }
+        ]
+
+    monkeypatch.setattr(threadpoolctl, "threadpool_info", threadpool_info)
+    report = json.loads(json.dumps(environment(), allow_nan=False))
+    assert report["threadpools"] == [
+        {"library": "_fmm_core.so", "version": "1.0.0", "num_threads": 1}
+    ]
 
 
 def test_rsvd_benchmark_saves_validated_time_and_memory(tmp_path: Path) -> None:

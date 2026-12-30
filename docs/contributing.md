@@ -85,13 +85,16 @@ in a separate directory:
 SPPY_OPENMP=0 SPPY_SANITIZERS=address,undefined uv build --wheel \
   -Cbuild-dir=build/sanitizers/{wheel_tag} -Cinstall.strip=false --out-dir /tmp/sppy-sanitizers
 .venv/bin/python tools/validate_wheel.py '/tmp/sppy-sanitizers/*.whl' \
-  --asan-runtime "$(gcc -print-file-name=libasan.so)"
+  --asan-runtime "$(gcc -print-file-name=libasan.so)" \
+  --cxx-runtime "$(g++ -print-file-name=libstdc++.so.6)"
 ```
 
 Use the ASan runtime matching the compiler used for the build. For Clang, obtain
-its shared runtime from the installed compiler runtime directory. The validator
-preloads it only for Python test processes and their children, stops on sanitizer
-errors, and disables leak detection for CPython/third-party shutdown allocations.
+its shared runtime from the installed compiler runtime directory. Loading the
+C++ runtime after GCC's ASan runtime lets ASan intercept C++ exceptions thrown
+by the extension. The validator preloads both runtimes only for Python test
+processes and their children, stops on sanitizer errors, and disables leak
+detection for CPython and third-party shutdown allocations.
 Memory safety and undefined-behavior checks remain enabled. The CI sanitizer job
 uses GCC and runs the full installed-wheel suite, including integer overflow and
 generated numerical cases. Set `SPPY_SANITIZERS` to an empty string when reusing a

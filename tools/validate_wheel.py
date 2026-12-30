@@ -22,6 +22,11 @@ def main(argv: list[str] | None = None) -> None:
         help="Preload this ASan runtime for test processes only",
     )
     parser.add_argument(
+        "--cxx-runtime",
+        type=Path,
+        help="Preload this C++ runtime after the ASan runtime",
+    )
+    parser.add_argument(
         "--offline", action="store_true", help="Install using cached dependencies only"
     )
     parser.add_argument(
@@ -31,6 +36,15 @@ def main(argv: list[str] | None = None) -> None:
         help="Arguments passed to pytest (must be last)",
     )
     options = parser.parse_args(argv)
+    if options.cxx_runtime is not None and options.asan_runtime is None:
+        parser.error("--cxx-runtime requires --asan-runtime")
+    preload = []
+    for path in (options.asan_runtime, options.cxx_runtime):
+        if path is not None:
+            runtime = path.resolve()
+            if not runtime.is_file():
+                parser.error(f"Preload library does not exist: {runtime}")
+            preload.append(str(runtime))
     wheels = glob.glob(options.wheel)
     if len(wheels) != 1:
         parser.error(
@@ -93,15 +107,10 @@ def main(argv: list[str] | None = None) -> None:
         test_environment = os.environ.copy()
         test_environment.pop("PYTHONPATH", None)
         test_environment.pop("PYTHONHOME", None)
-        if options.asan_runtime is not None:
-            runtime = options.asan_runtime.resolve()
-            if not runtime.is_file():
-                parser.error(f"ASan runtime does not exist: {runtime}")
-            test_environment["LD_PRELOAD"] = str(runtime) + (
-                ":" + test_environment["LD_PRELOAD"]
-                if test_environment.get("LD_PRELOAD")
-                else ""
-            )
+        if preload:
+            if existing_preload := test_environment.get("LD_PRELOAD"):
+                preload.append(existing_preload)
+            test_environment["LD_PRELOAD"] = ":".join(preload)
             # CPython/third-party shutdown allocations are outside SpPy's ownership.
             test_environment["ASAN_OPTIONS"] = "detect_leaks=0:halt_on_error=1"
             test_environment["UBSAN_OPTIONS"] = "halt_on_error=1:print_stacktrace=1"
